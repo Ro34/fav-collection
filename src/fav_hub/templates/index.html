@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+
+{% block body %}
+<div x-data="app()" x-init="init()" class="min-h-screen flex flex-col">
+
+  <!-- 顶部状态条 -->
+  <header class="bg-white border-b sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
+      <h1 class="text-lg font-semibold">📚 收藏聚合</h1>
+
+      <!-- 各平台状态 + 按钮 -->
+      <template x-for="p in allProviders" :key="p.name">
+        <div class="flex items-center gap-2 px-2 py-1 rounded border bg-slate-50">
+          <span x-text="p.label" class="text-xs font-medium"></span>
+          <span class="text-xs px-1.5 py-0.5 rounded"
+                :class="statusChipClass(statuses[p.name]?.status)"
+                x-text="statusLabel(statuses[p.name]?.status, p.configured)"></span>
+          <button class="text-xs px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 disabled:opacity-40"
+                  :disabled="!p.configured || statuses[p.name]?.status === 'running'"
+                  @click="triggerCrawl(p.name, 'incremental')"
+                  title="增量爬取">⟳</button>
+          <button class="text-xs px-1.5 py-0.5 rounded bg-slate-800 text-white hover:bg-slate-700 disabled:opacity-40"
+                  :disabled="!p.configured || statuses[p.name]?.status === 'running'"
+                  @click="triggerCrawl(p.name, 'full')"
+                  title="全量爬取">⤓</button>
+        </div>
+      </template>
+    </div>
+
+    <!-- 鉴权失效横幅（按 platform 分别提示） -->
+    <template x-for="p in allProviders.filter(x => statuses[x.name]?.status === 'auth_error')" :key="p.name">
+      <div class="bg-red-50 text-red-700 px-4 py-2 text-sm border-t border-red-200">
+        ⚠️ <span x-text="p.label"></span> 的 Token / Cookie 已失效，请在
+        <code class="font-mono"
+              x-text="p.name === 'jike' ? '.env 中 JIKE_ACCESS_TOKEN' : '.env 中 WEIBO_COOKIE'"></code>
+        中更新后重启服务。
+      </div>
+    </template>
+
+    <!-- 未配置任何 provider 的友好提示 -->
+    <div x-show="allProviders.every(p => !p.configured)" x-cloak
+         class="bg-amber-50 text-amber-700 px-4 py-2 text-sm border-t border-amber-200">
+      ℹ️ 还没配置任何平台的 token / cookie。请编辑项目根目录的 <code class="font-mono">.env</code>
+      文件，至少填一个平台的鉴权后重启服务。
+    </div>
+  </header>
+
+  <div class="flex-1 max-w-7xl w-full mx-auto px-4 py-6 grid gap-6 md:grid-cols-[16rem_1fr]">
+
+    <!-- 左侧筛选 -->
+    <aside class="space-y-4">
+      <div class="bg-white p-4 rounded-lg border space-y-3">
+        <h2 class="text-sm font-medium text-slate-500">筛选</h2>
+
+        <!-- 平台多选（多于一个 provider 时显示） -->
+        <div x-show="allProviders.length > 1">
+          <div class="text-xs text-slate-600 mb-1">平台</div>
+          <div class="space-y-1">
+            <template x-for="p in allProviders" :key="p.name">
+              <label class="flex items-center gap-2 text-xs">
+                <input type="checkbox" :value="p.name"
+                       x-model="filters.platforms"
+                       @change="goPage(1)" />
+                <span x-text="p.label"></span>
+              </label>
+            </template>
+          </div>
+        </div>
+
+        <label class="block text-xs text-slate-600">关键词
+          <input type="search" x-model.debounce.300ms="filters.keyword"
+                 @input="goPage(1)" placeholder="搜索正文 / 昵称"
+                 class="mt-1 w-full px-2 py-1.5 text-sm rounded border focus:outline-none focus:ring-1 focus:ring-slate-400" />
+        </label>
+
+        <label class="block text-xs text-slate-600">作者
+          <select x-model="filters.author" @change="goPage(1)"
+                  class="mt-1 w-full px-2 py-1.5 text-sm rounded border bg-white">
+            <option value="">全部</option>
+            <template x-for="a in authors" :key="`${a.platform}:${a.username}`">
+              <option :value="a.username"
+                      x-text="`[${platformLabel(a.platform)}] ${a.screen_name} (${a.count})`"></option>
+            </template>
+          </select>
+        </label>
+
+        <label class="block text-xs text-slate-600">类型
+          <select x-model="filters.type" @change="goPage(1)"
+                  class="mt-1 w-full px-2 py-1.5 text-sm rounded border bg-white">
+            <option value="">全部</option>
+            <option value="ORIGINAL_POST">原创（即刻）</option>
+            <option value="REPOST">转发（即刻）</option>
+          </select>
+        </label>
+
+        <label class="flex items-center gap-2 text-xs text-slate-600">
+          <input type="checkbox" x-model="filters.has_image" @change="goPage(1)" />
+          仅含图片
+        </label>
+
+        <label class="block text-xs text-slate-600">发布时间 ≥
+          <input type="date" x-model="filters.date_from" @change="goPage(1)"
+                 class="mt-1 w-full px-2 py-1.5 text-sm rounded border" />
+        </label>
+
+        <label class="block text-xs text-slate-600">发布时间 ≤
+          <input type="date" x-model="filters.date_to" @change="goPage(1)"
+                 class="mt-1 w-full px-2 py-1.5 text-sm rounded border" />
+        </label>
+
+        <label class="block text-xs text-slate-600">排序
+          <select x-model="filters.order" @change="goPage(1)"
+                  class="mt-1 w-full px-2 py-1.5 text-sm rounded border bg-white">
+            <option value="collected_desc">最近收藏</option>
+            <option value="collected_asc">最早收藏</option>
+            <option value="post_desc">最近发布</option>
+            <option value="post_asc">最早发布</option>
+          </select>
+        </label>
+
+        <button @click="resetFilters()"
+                class="w-full text-sm py-1.5 rounded bg-slate-100 hover:bg-slate-200">
+          重置筛选
+        </button>
+      </div>
+
+      <div class="bg-white p-4 rounded-lg border text-xs text-slate-500 space-y-1">
+        <div>共 <span class="font-semibold text-slate-800" x-text="total"></span> 条收藏</div>
+        <div>第 <span class="font-semibold text-slate-800" x-text="filters.page"></span> /
+             <span class="font-semibold text-slate-800" x-text="totalPages"></span> 页
+             · 每页 <span x-text="filters.size"></span> 条</div>
+      </div>
+    </aside>
+
+    <!-- 卡片区 -->
+    <main>
+      <template x-if="loading && items.length === 0">
+        <div class="text-center py-20 text-slate-400">加载中…</div>
+      </template>
+
+      <template x-if="!loading && items.length === 0">
+        <div class="text-center py-20 text-slate-400 space-y-2">
+          <div>暂无数据</div>
+          <div class="text-xs">点击顶部对应平台的 ⤓ 全量爬取开始</div>
+        </div>
+      </template>
+
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <template x-for="fav in items" :key="fav.id">
+          {% include "partials/favorite_card.html" %}
+        </template>
+      </div>
+
+      <!-- 分页 -->
+      <div class="mt-6 flex flex-wrap items-center justify-center gap-3 text-sm" x-show="total > 0">
+        <button class="px-3 py-1.5 rounded bg-slate-100 hover:bg-slate-200 disabled:opacity-40"
+                :disabled="filters.page <= 1" @click="goPage(filters.page - 1)">‹ 上一页</button>
+        <span class="px-2 py-1 rounded bg-white border text-slate-700">
+          第 <span class="font-semibold" x-text="filters.page"></span> /
+          <span class="font-semibold" x-text="totalPages"></span> 页
+        </span>
+        <button class="px-3 py-1.5 rounded bg-slate-100 hover:bg-slate-200 disabled:opacity-40"
+                :disabled="filters.page >= totalPages" @click="goPage(filters.page + 1)">下一页 ›</button>
+
+        <span class="text-slate-400">|</span>
+        <span class="text-slate-500">跳至</span>
+        <input type="number" min="1" :max="totalPages" x-model.number="pageInput"
+               @keydown.enter="jumpPage()"
+               class="w-16 px-2 py-1 text-sm rounded border text-center focus:outline-none focus:ring-1 focus:ring-slate-400" />
+        <button class="px-3 py-1.5 rounded bg-slate-800 text-white hover:bg-slate-700" @click="jumpPage()">Go</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- 详情弹窗 -->
+  <div x-show="detail" x-cloak @click.self="detail = null"
+       class="fixed inset-0 bg-black/50 z-40 flex items-start justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-lg max-w-3xl w-full p-6 my-8 space-y-4" @click.stop>
+      <template x-if="detail">
+        <div class="space-y-4">
+          <div class="flex items-center gap-3">
+            <img :src="detail.user.avatar" class="w-10 h-10 rounded-full bg-slate-200"
+                 referrerpolicy="no-referrer" loading="lazy" onerror="this.style.visibility='hidden'" />
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="font-medium" x-text="detail.user.screen_name"></span>
+                <span :class="`px-1.5 py-0.5 rounded text-xs ${platformBadgeClass(detail.platform)}`"
+                      x-text="platformLabel(detail.platform)"></span>
+              </div>
+              <div class="text-xs text-slate-500">
+                收藏于 <span x-text="formatDate(detail.collected_at)"></span>
+                · 发布于 <span x-text="formatDate(detail.post_created_at)"></span>
+                <template x-if="detail.topic">
+                  · 圈子 <span x-text="detail.topic?.content"></span>
+                </template>
+              </div>
+            </div>
+            <a :href="platformUrl(detail)" target="_blank" rel="noopener"
+               class="ml-auto text-xs text-blue-600 hover:underline">↗ 原文</a>
+          </div>
+          <div class="whitespace-pre-wrap text-sm leading-6" x-text="detail.content"></div>
+
+          <div x-show="detail.pictures.length" class="grid grid-cols-2 gap-2">
+            <template x-for="p in detail.pictures" :key="p.picUrl || p.url || p.large?.url">
+              <img :src="p.picUrl || p.url || p.large?.url" class="rounded border"
+                   referrerpolicy="no-referrer" loading="lazy"
+                   onerror="this.style.visibility='hidden'" />
+            </template>
+          </div>
+
+          <template x-if="detail.link_info">
+            <a :href="detail.link_info.originalLinkUrl || detail.link_info.linkUrl" target="_blank"
+               class="block p-3 border rounded hover:bg-slate-50 text-sm">
+              <div class="font-medium truncate" x-text="detail.link_info.title || detail.link_info.linkUrl"></div>
+              <div class="text-xs text-slate-500 truncate" x-text="detail.link_info.originalLinkUrl"></div>
+            </a>
+          </template>
+
+          <template x-if="detail.repost_target">
+            <div class="border-l-4 border-slate-200 pl-3 text-sm text-slate-600 space-y-1">
+              <div class="text-xs text-slate-500">转自
+                <span x-text="detail.repost_target?.user?.screenName"></span>
+              </div>
+              <div class="whitespace-pre-wrap" x-text="detail.repost_target?.content"></div>
+            </div>
+          </template>
+
+          <div class="flex justify-end pt-2">
+            <button @click="detail = null"
+                    class="px-3 py-1.5 text-sm rounded bg-slate-100 hover:bg-slate-200">关闭</button>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

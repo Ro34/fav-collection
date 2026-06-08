@@ -1,0 +1,59 @@
+<article class="bg-white border rounded-lg p-4 space-y-3 hover:shadow-md cursor-pointer transition"
+         @click="openDetail(fav)">
+  <header class="flex items-center gap-2">
+    <img :src="fav.user.avatar" class="w-8 h-8 rounded-full bg-slate-200"
+         referrerpolicy="no-referrer" loading="lazy" onerror="this.style.visibility='hidden'" />
+    <div class="flex-1 min-w-0">
+      <div class="flex items-center gap-1.5">
+        <span class="text-sm font-medium truncate" x-text="fav.user.screen_name"></span>
+        <span :class="`px-1 py-0.5 rounded text-[10px] leading-none ${platformBadgeClass(fav.platform)}`"
+              x-text="platformLabel(fav.platform)"></span>
+      </div>
+      <div class="text-xs text-slate-400">
+        收藏于 <span x-text="formatDate(fav.collected_at)"></span>
+        <template x-if="fav.topic">
+          · <span class="text-slate-500" x-text="fav.topic?.content"></span>
+        </template>
+      </div>
+    </div>
+    <span x-show="fav.type === 'REPOST'"
+          class="text-xs text-slate-500 bg-slate-100 px-2 py-0.5 rounded">转</span>
+  </header>
+
+  <p class="text-sm leading-6 whitespace-pre-wrap"
+     :class="(fav.content || '').length > 200 ? 'line-clamp-6' : ''"
+     x-text="fav.content || '（无正文）'"></p>
+
+  <!-- 图片缩略图（最多 6 张） -->
+  <div x-show="fav.pictures && fav.pictures.length" class="grid grid-cols-3 gap-1">
+    <template x-for="p in fav.pictures.slice(0, 6)" :key="p.picUrl || p.url || p.large?.url">
+      <img :src="p.thumbnailUrl || p.picUrl || p.url || p.large?.url"
+           class="aspect-square object-cover rounded bg-slate-100"
+           referrerpolicy="no-referrer" loading="lazy" onerror="this.style.visibility='hidden'" />
+    </template>
+  </div>
+
+  <!-- 外链卡片 -->
+  <template x-if="fav.link_info">
+    <div class="border rounded p-2 text-xs bg-slate-50">
+      <div class="font-medium truncate" x-text="fav.link_info.title"></div>
+      <div class="text-slate-500 truncate" x-text="fav.link_info.originalLinkUrl"></div>
+    </div>
+  </template>
+
+  <!-- 转发原动态摘要 -->
+  <template x-if="fav.repost_target">
+    <div class="border-l-2 border-slate-200 pl-2 text-xs text-slate-600">
+      <span x-text="fav.repost_target?.user?.screenName"></span>:
+      <span x-text="(fav.repost_target?.content || '').slice(0, 60)"></span>
+    </div>
+  </template>
+
+  <footer class="flex items-center gap-3 text-xs text-slate-500 pt-2 border-t">
+    <span>❤ <span x-text="fav.stats.like"></span></span>
+    <span>💬 <span x-text="fav.stats.comment"></span></span>
+    <span>↻ <span x-text="fav.stats.repost"></span></span>
+    <a :href="platformUrl(fav)" target="_blank" rel="noopener"
+       @click.stop class="ml-auto text-blue-600 hover:underline">原文 ↗</a>
+  </footer>
+</article>

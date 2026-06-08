@@ -1,0 +1,12 @@
+/* 极简补充样式 —— 大部分由 Tailwind CDN 处理 */
+[x-cloak] { display: none !important; }
+
+/* Tailwind 的 line-clamp 在新版本不再需要 plugin，但显式定义一份保兜底 */
+.line-clamp-6 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+
+img { background-color: #f1f5f9; }
