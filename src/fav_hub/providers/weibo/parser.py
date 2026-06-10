@@ -152,7 +152,11 @@ class WeiboParser:
         # 没注入时（如手动测试）兜底用 utcnow
         collected_iso = node.get("_collected_at_iso")
         if collected_iso:
-            collected_at = naive_utc(parse_dt(collected_iso)) or datetime.utcnow()
+            try:
+                collected_at = naive_utc(datetime.fromisoformat(collected_iso))
+            except (TypeError, ValueError):
+                collected_at = None
+            collected_at = collected_at or datetime.utcnow()
         else:
             collected_at = datetime.utcnow()
 
